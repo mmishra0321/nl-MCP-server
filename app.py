@@ -104,6 +104,6 @@ with tab_tools:
         ]
     )
     st.markdown(
-        "REST API: `PYTHONPATH=src uvicorn mcp_server.api.server:app --reload` "
-        "(see `DEPLOYMENT.md`)."
+        "Production API: deploy FastAPI to Railway — see `DEPLOYMENT.md`. "
+        "Local: `PYTHONPATH=src uvicorn mcp_server.api.server:app --reload`"
     )

@@ -17,18 +17,36 @@ This project demonstrates how to build **structured AI tool interfaces with appr
 
 ---
 
+## Deploy to Railway (production)
+
+Full step-by-step guide: **[DEPLOYMENT.md](DEPLOYMENT.md)**
+
+1. Run `python auth.py` locally → get `token.json`
+2. Deploy repo to Railway from GitHub
+3. Set `AUTO_APPROVE`, `GOOGLE_CREDENTIALS_JSON`, `GOOGLE_TOKEN_JSON`
+4. Generate a public domain → use as your API base URL:
+
+   `https://<your-service>.up.railway.app`
+
+5. Call tools:
+
+   - `GET /tools`
+   - `POST /append_to_doc`
+   - `POST /create_email_draft`
+
+---
+
 ## How to Use in Your Project
 
-1. Run the MCP server:
-   uvicorn mcp_server.api.server:app --reload
+1. Run the API locally:
 
-2. Call tools via API:
-   POST /append_to_doc
-   POST /create_email_draft
+   ```bash
+   PYTHONPATH=src uvicorn mcp_server.api.server:app --reload
+   ```
 
-3. Integrate with your AI workflow:
-   - Generate content using LLM
-   - Send output to these endpoints
+2. Call tools via HTTP (same paths as production).
+
+3. Point your agent or scripts at the Railway base URL after deploy.
 
 ---
 ## 📁 Project Structure
@@ -45,8 +63,7 @@ nl-mcp-server/
 ├── .streamlit/
 ├── credentials.json            # not committed (repo root)
 ├── token.json                  # not committed (repo root)
-├── DEPLOYMENT.md
-├── STREAMLIT_DEPLOYMENT.md
+├── DEPLOYMENT.md              # Railway deployment (primary)
 └── src/
     └── mcp_server/
         ├── api/
@@ -54,7 +71,7 @@ nl-mcp-server/
         ├── auth/
         │   └── google.py       # Google OAuth
         ├── config/
-        │   ├── deploy.py       # Cloud / Streamlit secrets
+        │   ├── deploy.py       # Cloud env / credentials materialization
         │   └── paths.py        # Project root paths
         └── tools/
             ├── docs.py         # append_to_doc
@@ -67,9 +84,9 @@ nl-mcp-server/
 
 ### 1. Clone the repository
 
-```
-git clone <your-repo-url>
-cd nl-mcp-server
+```bash
+git clone https://github.com/mmishra0321/nl-MCP-server.git
+cd nl-MCP-server
 ```
 
 ### 2. Create virtual environment
@@ -108,29 +125,26 @@ python auth.py
 - Opens browser for login
 - Generates token.json
 
-### 6. ▶️ Run Server
+### 6. ▶️ Run API locally
 
-**Option A — FastAPI (REST / MCP-style API)**
-
-```
+```bash
 PYTHONPATH=src uvicorn mcp_server.api.server:app --reload
 ```
 
-Open:
+- API: http://127.0.0.1:8000  
+- Interactive docs: http://127.0.0.1:8000/docs  
 
-```
-http://127.0.0.1:8000/docs
-```
+### 7. ▶️ Deploy to Railway
 
-**Option B — Streamlit (web UI)**
+See **[DEPLOYMENT.md](DEPLOYMENT.md)** for GitHub deploy, environment variables, and post-deploy `curl` tests.
 
-```
+### Optional — local Streamlit UI
+
+```bash
 streamlit run app.py
 ```
 
-Open http://localhost:8501
-
-Deploy to Streamlit Community Cloud: see **[STREAMLIT_DEPLOYMENT.md](STREAMLIT_DEPLOYMENT.md)**
+For manual testing only; production uses the Railway FastAPI URL.
 
 
 ## 🧪 How to Test
@@ -180,8 +194,8 @@ Do NOT commit:
 - credentials.json
 - token.json
 
-Approval is CLI-based (terminal input)
-Designed for local development
+Local runs: approval prompt in terminal (`y/n`)
+Railway: set `AUTO_APPROVE=true` (see DEPLOYMENT.md)
 
 ---
 

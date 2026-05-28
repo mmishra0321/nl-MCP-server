@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nl-mcp-server"
 version = "0.1.0"
-description = "Google Docs + Gmail MCP-style server with Streamlit UI"
+description = "Google Docs + Gmail MCP-style REST API (Railway deployment)"
 readme = "README.md"
 requires-python = ">=3.9"
 

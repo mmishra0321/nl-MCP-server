@@ -1,88 +1,278 @@
 # Railway Deployment Plan — nl-mcp-server
 
-This document walks through deploying the FastAPI-based MCP server to [Railway](https://railway.app).
+Deploy the **FastAPI REST API** (`mcp_server.api.server`) to [Railway](https://railway.app). This is the supported production path for agents, scripts, and remote tool calls.
+
+> **Note:** Streamlit (`app.py`) is optional for **local** UI testing only. Do not deploy Streamlit for production MCP/API use — use Railway + FastAPI instead.
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  Railway                                                         │
+│  https://<your-service>.up.railway.app                          │
+│                                                                  │
+│  uvicorn → mcp_server.api.server (FastAPI)                       │
+│         → mcp_server.tools (Docs + Gmail)                        │
+│         → mcp_server.auth.google (env-based OAuth token)         │
+│                                                                  │
+│  Env: GOOGLE_CREDENTIALS_JSON, GOOGLE_TOKEN_JSON, AUTO_APPROVE   │
+└─────────────────────────────────────────────────────────────────┘
+         ▲
+         │  HTTPS (REST, not native MCP transport)
+         │
+   Your agent / script / HTTP client
+```
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/` | GET | Health check |
+| `/tools` | GET | List available tools |
+| `/append_to_doc` | POST | Append content to a Google Doc |
+| `/create_email_draft` | POST | Create a Gmail draft |
+
+Interactive API docs: `https://<your-service>.up.railway.app/docs`
+
+---
 
 ## 1. Prerequisites
 
-- `token.json` generated locally via `python auth.py` or `python -c "from mcp_server.auth import get_creds; get_creds()"` (requires `credentials.json` at repo root)
-- `credentials.json` present locally
-- Both files are git-ignored (see `.gitignore`) — they will be pushed to Railway as **environment variables**, never committed
-- A Railway account and either the Railway CLI (`npm i -g @railway/cli`) or access to the Railway dashboard
+### Google Cloud
 
-## 2. Code/config changes (already applied)
+1. Create a project in [Google Cloud Console](https://console.cloud.google.com).
+2. Enable **Google Docs API** and **Gmail API**.
+3. Configure **OAuth consent screen** (Testing mode is fine for personal use).
+4. Add your Gmail under **Test users**.
+5. Create **OAuth client ID** → Application type: **Desktop app**.
+6. Download `credentials.json` → place in repo root (git-ignored).
 
-### a. Platform-agnostic deployment detection
-- `src/mcp_server/auth/google.py` treats `RENDER`, `RAILWAY_ENVIRONMENT`, `STREAMLIT_SERVER_ENV`, or `IS_DEPLOYED` as cloud — no interactive OAuth
-- `src/mcp_server/api/server.py` auto-approves when `AUTO_APPROVE=true` or deployed
-
-### b. Railway service config
-- `railway.toml` — `uvicorn mcp_server.api.server:app` on `$PORT`, health check on `/`
-- `PYTHONPATH=src` in start commands; `bootstrap.py` loads `src/` for `app.py` / `auth.py`
-
-### c. Secrets hygiene
-- `.gitignore` already excludes `credentials.json`, `token.json`, and `.env`
-
-## 3. Deploy steps
-
-### Option A — CLI
+### Local OAuth (one time)
 
 ```bash
+cd nl-mcp-server
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+python auth.py
+```
+
+This creates `token.json` in the repo root. **Never commit** `credentials.json` or `token.json`.
+
+### Accounts
+
+- [Railway](https://railway.app) account
+- GitHub repo connected (recommended): `https://github.com/mmishra0321/nl-MCP-server`
+
+---
+
+## 2. Repo configuration (already in place)
+
+| File | Role |
+|------|------|
+| `railway.toml` | Start command, health check on `/` |
+| `requirements.txt` | Python dependencies (Nixpacks build) |
+| `src/mcp_server/api/server.py` | FastAPI app |
+| `src/mcp_server/config/deploy.py` | Writes `credentials.json` from env; detects Railway |
+
+**Start command** (from `railway.toml`):
+
+```bash
+PYTHONPATH=src uvicorn mcp_server.api.server:app --host 0.0.0.0 --port $PORT
+```
+
+**Cloud behavior:**
+
+- `RAILWAY_ENVIRONMENT` is set automatically → no browser OAuth on the server.
+- Set `AUTO_APPROVE=true` → skips terminal `y/n` approval (required for API/agents).
+
+---
+
+## 3. Deploy to Railway
+
+### Option A — GitHub (recommended)
+
+1. Go to [Railway Dashboard](https://railway.app/dashboard) → **New Project**.
+2. **Deploy from GitHub repo** → select `nl-MCP-server`.
+3. Railway detects `railway.toml` and `requirements.txt`.
+4. Open the service → **Variables** → add variables from [section 4](#4-required-environment-variables).
+5. **Settings → Networking** → **Generate Domain** → copy your public URL  
+   Example: `https://nl-mcp-server-production.up.railway.app`
+6. Push to `main` to trigger redeploys automatically.
+
+### Option B — Railway CLI
+
+```bash
+npm i -g @railway/cli   # or: brew install railway
+
+cd nl-mcp-server
 railway login
-railway init                    # create a new project
-railway link                    # if pulling into an existing project
+railway init              # new project, or railway link for existing
 railway variables set AUTO_APPROVE=true
 railway variables set GOOGLE_CREDENTIALS_JSON="$(cat credentials.json)"
 railway variables set GOOGLE_TOKEN_JSON="$(cat token.json)"
-railway up                      # deploy from the local working directory
+railway up
+railway domain            # generate public URL if needed
 ```
 
-### Option B — Dashboard
-
-1. **New Project** → **Deploy from GitHub repo** → select this repo
-2. **Variables** tab → add the three env vars below
-3. **Settings → Networking** → **Generate Domain** to get a public `*.up.railway.app` URL
-4. Push to `main` (or trigger a redeploy) — Railway auto-builds via Nixpacks using `requirements.txt`
+---
 
 ## 4. Required environment variables
 
-| Variable | Value | Notes |
-|---|---|---|
-| `AUTO_APPROVE` | `true` | Skips the manual y/n approval prompt that exists for local runs |
-| `GOOGLE_CREDENTIALS_JSON` | *full contents of `credentials.json`* | Written to repo root on cold start by `mcp_server.config.deploy` |
-| `GOOGLE_TOKEN_JSON` | *full contents of `token.json`* | Loaded by `mcp_server.auth.google` — never written to disk in deployed mode |
-| `PYTHON_VERSION` | `3.11.9` | Optional — only needed if you don't keep `.python-version` |
+Set these in Railway → **your service** → **Variables**:
 
-`PORT` and `RAILWAY_ENVIRONMENT` are injected automatically by Railway.
+| Variable | Required | Value |
+|----------|----------|--------|
+| `AUTO_APPROVE` | Yes | `true` |
+| `GOOGLE_CREDENTIALS_JSON` | Yes | Full JSON from `credentials.json` |
+| `GOOGLE_TOKEN_JSON` | Yes | Full JSON from `token.json` |
+| `PYTHON_VERSION` | Optional | `3.11.9` (if build needs a pin) |
+
+**Copy values locally:**
+
+```bash
+# macOS/Linux — paste output into Railway Variables (raw JSON, one line is fine)
+cat credentials.json
+cat token.json
+```
+
+Railway injects automatically:
+
+| Variable | Purpose |
+|----------|---------|
+| `PORT` | HTTP port for uvicorn |
+| `RAILWAY_ENVIRONMENT` | Marks deployment as non-interactive |
+
+Do **not** commit secrets to GitHub.
+
+---
 
 ## 5. Post-deploy verification
 
+Replace `APP` with your Railway domain:
+
 ```bash
-APP=https://<your-service>.up.railway.app
+export APP=https://your-service.up.railway.app
 
-curl $APP/                     # → {"message":"Google MCP Server is running 🚀"}
-curl $APP/tools                # → list of two tools
+curl -s "$APP/"
+# → {"message":"Google MCP Server is running 🚀"}
 
-curl -X POST $APP/append_to_doc \
+curl -s "$APP/tools"
+# → [{"name":"append_to_doc",...},{"name":"create_email_draft",...}]
+
+curl -s -X POST "$APP/append_to_doc" \
   -H "Content-Type: application/json" \
-  -d '{"doc_id":"<doc-id>","content":"hello from railway"}'
+  -d '{"doc_id":"YOUR_DOC_ID","content":"Hello from Railway"}'
 
-curl -X POST $APP/create_email_draft \
+curl -s -X POST "$APP/create_email_draft" \
   -H "Content-Type: application/json" \
-  -d '{"to":"you@example.com","subject":"test","body":"hi"}'
+  -d '{"to":"you@example.com","subject":"Railway test","body":"Hello"}'
 ```
 
-Tail logs with `railway logs` and watch for credential-load issues on cold start.
+View logs:
 
-## 6. Token-refresh consideration
+```bash
+railway logs
+```
 
-Railway containers are **ephemeral** — each redeploy resets the filesystem. Token refresh only writes to disk locally (`mcp_server/config/paths.py` → repo-root `token.json`), so `GOOGLE_TOKEN_JSON` is the source of truth in the cloud.
+Open Swagger UI in a browser: `https://your-service.up.railway.app/docs`
 
-- **Simple path**: rely on Google's long-lived refresh token. Re-run `python auth.py` locally and update `GOOGLE_TOKEN_JSON` in Railway when needed
-- **Robust path**: attach a Railway Volume and persist `token.json` at the repo root mount
+---
 
-For a hobby/dev MCP server, the simple path is sufficient.
+## 6. Using the URL with clients and agents
 
-## 7. Optional cleanups
+This server exposes a **REST API**, not the native MCP wire protocol (stdio/SSE). Use the Railway URL as your **API base URL**:
 
-- `render.yaml` can stay (harmless on Railway) or be deleted if you're abandoning Render
-- Update `README.md` to reference Railway as the deployment target
+```text
+https://your-service.up.railway.app
+```
+
+**Examples for integration:**
+
+| Client type | How to connect |
+|-------------|----------------|
+| **curl / Postman** | `POST $APP/append_to_doc` with JSON body |
+| **Custom AI agent** | Register HTTP tools pointing at `$APP/tools` and the POST endpoints |
+| **Cursor / Claude MCP panel** | Does **not** accept this URL directly unless you add an MCP adapter; use REST from your agent or run the API locally |
+
+**Tool discovery:**
+
+```bash
+curl https://your-service.up.railway.app/tools
+```
+
+---
+
+## 7. Token refresh and redeploys
+
+Railway containers are **ephemeral** — the filesystem resets on redeploy.
+
+- `GOOGLE_TOKEN_JSON` in Railway Variables is the source of truth in production.
+- Access tokens refresh in memory; refreshed tokens are **not** persisted to disk in cloud mode.
+- If auth breaks (revoked refresh token, expired consent):
+  1. Run `python auth.py` locally.
+  2. Update `GOOGLE_TOKEN_JSON` in Railway Variables.
+  3. Redeploy or restart the service.
+
+**Optional (advanced):** attach a [Railway Volume](https://docs.railway.app/guides/volumes) and persist `token.json` at the repo root.
+
+---
+
+## 8. Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| Build fails | Check `requirements.txt`; set `PYTHON_VERSION=3.11.9` |
+| Health check fails | Ensure service listens on `$PORT`; path `/` must return 200 |
+| `500` / Google auth errors | Re-verify `GOOGLE_*` JSON in Variables (valid, complete JSON) |
+| `403 access_denied` on local `auth.py` | Add Gmail to OAuth **Test users** |
+| Doc append fails | Correct Doc ID; account has edit access |
+| `User rejected the action` | Set `AUTO_APPROVE=true` on Railway |
+| Wrong URL in client | Use Railway domain, not Streamlit `*.streamlit.app` |
+
+---
+
+## 9. Local development (before Railway)
+
+```bash
+source venv/bin/activate
+export AUTO_APPROVE=false   # optional: test approval prompt
+PYTHONPATH=src uvicorn mcp_server.api.server:app --reload
+```
+
+- API: http://127.0.0.1:8000  
+- Docs: http://127.0.0.1:8000/docs  
+
+Approval prompt appears in the terminal unless `AUTO_APPROVE=true`.
+
+---
+
+## 10. Optional: local Streamlit UI
+
+For manual testing only (not deployed):
+
+```bash
+streamlit run app.py
+```
+
+Requires local `credentials.json` + `token.json` (or `.streamlit/secrets.toml`). Not used for production API access.
+
+---
+
+## 11. Render (alternative)
+
+`render.yaml` is included for [Render](https://render.com) with the same env vars and start command. Railway is the documented primary target; use one platform, not both, unless you need a backup host.
+
+---
+
+## Quick checklist
+
+- [ ] `credentials.json` and `token.json` created locally via `python auth.py`
+- [ ] Railway project linked to GitHub repo
+- [ ] Variables: `AUTO_APPROVE`, `GOOGLE_CREDENTIALS_JSON`, `GOOGLE_TOKEN_JSON`
+- [ ] Public domain generated
+- [ ] `curl $APP/` and `curl $APP/tools` succeed
+- [ ] Test `POST /append_to_doc` and `POST /create_email_draft`
+- [ ] Save `APP` URL for your agent integration
+
+**Estimated time:** ~30–45 minutes (first deploy).
