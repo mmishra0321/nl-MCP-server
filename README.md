@@ -20,7 +20,7 @@ This project demonstrates how to build **structured AI tool interfaces with appr
 ## How to Use in Your Project
 
 1. Run the MCP server:
-   uvicorn server:app --reload
+   uvicorn mcp_server.api.server:app --reload
 
 2. Call tools via API:
    POST /append_to_doc
@@ -35,15 +35,30 @@ This project demonstrates how to build **structured AI tool interfaces with appr
 
 
 ```
-google-mcp-server/
-│── server.py
-│── auth.py
-│── docs_tool.py
-│── gmail_tool.py
-│── requirements.txt
-│── credentials.json   (not committed)
-│── token.json         (not committed)
-│── README.md
+nl-mcp-server/
+├── app.py                      # Streamlit UI entrypoint
+├── auth.py                     # OAuth CLI entrypoint
+├── bootstrap.py                # Adds src/ to PYTHONPATH for entrypoints
+├── pyproject.toml
+├── requirements.txt
+├── railway.toml / render.yaml
+├── .streamlit/
+├── credentials.json            # not committed (repo root)
+├── token.json                  # not committed (repo root)
+├── DEPLOYMENT.md
+├── STREAMLIT_DEPLOYMENT.md
+└── src/
+    └── mcp_server/
+        ├── api/
+        │   └── server.py       # FastAPI REST API
+        ├── auth/
+        │   └── google.py       # Google OAuth
+        ├── config/
+        │   ├── deploy.py       # Cloud / Streamlit secrets
+        │   └── paths.py        # Project root paths
+        └── tools/
+            ├── docs.py         # append_to_doc
+            └── gmail.py        # create_email_draft
 ```
 
 ---
@@ -54,7 +69,7 @@ google-mcp-server/
 
 ```
 git clone <your-repo-url>
-cd google-mcp-server
+cd nl-mcp-server
 ```
 
 ### 2. Create virtual environment
@@ -88,15 +103,17 @@ pip install -r requirements.txt
 ### 5. 🔐 Run OAuth
 
 ```
-python3 auth.py
+python auth.py
 ```
 - Opens browser for login
 - Generates token.json
 
 ### 6. ▶️ Run Server
 
+**Option A — FastAPI (REST / MCP-style API)**
+
 ```
-uvicorn server:app --reload
+PYTHONPATH=src uvicorn mcp_server.api.server:app --reload
 ```
 
 Open:
@@ -104,6 +121,16 @@ Open:
 ```
 http://127.0.0.1:8000/docs
 ```
+
+**Option B — Streamlit (web UI)**
+
+```
+streamlit run app.py
+```
+
+Open http://localhost:8501
+
+Deploy to Streamlit Community Cloud: see **[STREAMLIT_DEPLOYMENT.md](STREAMLIT_DEPLOYMENT.md)**
 
 
 ## 🧪 How to Test

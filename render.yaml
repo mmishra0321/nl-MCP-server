@@ -1,10 +1,10 @@
 services:
   - type: web
-    name: saksham-mcp-server
+    name: nl-mcp-server
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    startCommand: PYTHONPATH=src uvicorn mcp_server.api.server:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /
     envVars:
       - key: PYTHON_VERSION

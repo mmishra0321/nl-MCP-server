@@ -1,10 +1,10 @@
-# Railway Deployment Plan — saksham-mcp-server
+# Railway Deployment Plan — nl-mcp-server
 
 This document walks through deploying the FastAPI-based MCP server to [Railway](https://railway.app).
 
 ## 1. Prerequisites
 
-- `token.json` generated locally via `python -c "from auth import get_creds; get_creds()"` (requires `credentials.json` from Google Cloud Console)
+- `token.json` generated locally via `python auth.py` or `python -c "from mcp_server.auth import get_creds; get_creds()"` (requires `credentials.json` at repo root)
 - `credentials.json` present locally
 - Both files are git-ignored (see `.gitignore`) — they will be pushed to Railway as **environment variables**, never committed
 - A Railway account and either the Railway CLI (`npm i -g @railway/cli`) or access to the Railway dashboard
@@ -12,12 +12,12 @@ This document walks through deploying the FastAPI-based MCP server to [Railway](
 ## 2. Code/config changes (already applied)
 
 ### a. Platform-agnostic deployment detection
-- `auth.py` now treats `RENDER`, `RAILWAY_ENVIRONMENT`, or `IS_DEPLOYED` as "running in the cloud" — disables the interactive OAuth flow and skips writing `token.json` to disk
-- `server.py` auto-approves actions when `AUTO_APPROVE=true` OR when either `RENDER` / `RAILWAY_ENVIRONMENT` is set
+- `src/mcp_server/auth/google.py` treats `RENDER`, `RAILWAY_ENVIRONMENT`, `STREAMLIT_SERVER_ENV`, or `IS_DEPLOYED` as cloud — no interactive OAuth
+- `src/mcp_server/api/server.py` auto-approves when `AUTO_APPROVE=true` or deployed
 
 ### b. Railway service config
-- `railway.toml` — Nixpacks builder, uvicorn start command bound to `$PORT`, health check on `/`
-- `.python-version` — pins Python to `3.11.9` (matches the previous Render config)
+- `railway.toml` — `uvicorn mcp_server.api.server:app` on `$PORT`, health check on `/`
+- `PYTHONPATH=src` in start commands; `bootstrap.py` loads `src/` for `app.py` / `auth.py`
 
 ### c. Secrets hygiene
 - `.gitignore` already excludes `credentials.json`, `token.json`, and `.env`
@@ -48,8 +48,8 @@ railway up                      # deploy from the local working directory
 | Variable | Value | Notes |
 |---|---|---|
 | `AUTO_APPROVE` | `true` | Skips the manual y/n approval prompt that exists for local runs |
-| `GOOGLE_CREDENTIALS_JSON` | *full contents of `credentials.json`* | Re-materialized to disk on cold start by `server.py` |
-| `GOOGLE_TOKEN_JSON` | *full contents of `token.json`* | Loaded directly by `auth.py` — never written to disk in deployed mode |
+| `GOOGLE_CREDENTIALS_JSON` | *full contents of `credentials.json`* | Written to repo root on cold start by `mcp_server.config.deploy` |
+| `GOOGLE_TOKEN_JSON` | *full contents of `token.json`* | Loaded by `mcp_server.auth.google` — never written to disk in deployed mode |
 | `PYTHON_VERSION` | `3.11.9` | Optional — only needed if you don't keep `.python-version` |
 
 `PORT` and `RAILWAY_ENVIRONMENT` are injected automatically by Railway.
@@ -75,10 +75,10 @@ Tail logs with `railway logs` and watch for credential-load issues on cold start
 
 ## 6. Token-refresh consideration
 
-Railway containers are **ephemeral** — each redeploy resets the filesystem. The current `auth.py` only persists refreshed tokens to a local file when running locally, so the `GOOGLE_TOKEN_JSON` env var is the source of truth in the cloud.
+Railway containers are **ephemeral** — each redeploy resets the filesystem. Token refresh only writes to disk locally (`mcp_server/config/paths.py` → repo-root `token.json`), so `GOOGLE_TOKEN_JSON` is the source of truth in the cloud.
 
-- **Simple path**: rely on Google's long-lived refresh token. Re-run `get_creds()` locally periodically and update `GOOGLE_TOKEN_JSON` in Railway when needed
-- **Robust path**: attach a Railway Volume (Settings → Volumes) and persist `token.json` to a mounted directory so refreshes survive redeploys. Would require a small change in `auth.py` to write back to the mount path when `is_deployed` is true
+- **Simple path**: rely on Google's long-lived refresh token. Re-run `python auth.py` locally and update `GOOGLE_TOKEN_JSON` in Railway when needed
+- **Robust path**: attach a Railway Volume and persist `token.json` at the repo root mount
 
 For a hobby/dev MCP server, the simple path is sufficient.
 

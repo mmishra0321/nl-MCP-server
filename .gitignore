@@ -1,9 +1,13 @@
 # Python
 venv/
+*.egg-info/
 credentials.json
 token.json
 __pycache__/
 .env
+
+# Streamlit local secrets
+.streamlit/secrets.toml
 
 # Secrets
 credentials.json
